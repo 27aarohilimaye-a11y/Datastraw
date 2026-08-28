@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Deskline — Support Queue</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/3.4.1/tailwind.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#171B21;
+    --paper:#FAFAF7;
+    --panel:#FFFFFF;
+    --line:#E4E1D9;
+    --muted:#7A7669;
+    --accent:#3B6E8F;
+    --accent-dark:#274D65;
+    --high:#C4402F;
+    --med:#C88A2B;
+    --low:#5C8368;
+    --open:#3B6E8F;
+    --progress:#C88A2B;
+    --closed:#5C8368;
+  }
+  *{font-family:'Inter',sans-serif;}
+  .mono{font-family:'IBM Plex Mono',monospace;}
+  body{background:var(--paper); color:var(--ink);}
+  .panel{background:var(--panel); border:1px solid var(--line);}
+  ::selection{background:var(--accent); color:white;}
+  .badge{font-family:'IBM Plex Mono',monospace; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; padding:2px 8px; border-radius:3px; display:inline-block;}
+  .b-open{background:rgba(59,110,143,.12); color:var(--open);}
+  .b-progress{background:rgba(200,138,43,.14); color:var(--progress);}
+  .b-closed{background:rgba(92,131,104,.14); color:var(--closed);}
+  .p-high{color:var(--high);}
+  .p-med{color:var(--med);}
+  .p-low{color:var(--low);}
+  .strip-high{border-left:3px solid var(--high);}
+  .strip-med{border-left:3px solid var(--med);}
+  .strip-low{border-left:3px solid var(--low);}
+  .row-hover:hover{background:#F3F1EA;}
+  .modal-backdrop{background:rgba(23,27,33,.5); backdrop-filter: blur(2px);}
+  ::-webkit-scrollbar{width:8px;height:8px;}
+  ::-webkit-scrollbar-thumb{background:#D8D4C9;border-radius:4px;}
+  input:focus, select:focus, textarea:focus{outline:none; box-shadow:0 0 0 2px var(--accent);}
+  .tick-count{font-family:'IBM Plex Mono',monospace;}
+</style>
+</head>
+<body class="min-h-screen">
+
+<!-- Header -->
+<header class="panel border-b sticky top-0 z-30">
+  <div class="max-w-6xl mx-auto px-5 py-4 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded flex items-center justify-center text-white font-bold mono text-sm" style="background:var(--accent-dark);">D/</div>
+      <div>
+        <h1 class="text-lg font-extrabold tracking-tight leading-none">Deskline</h1>
+        <p class="text-xs mt-0.5" style="color:var(--muted);">Support queue — Datastraw CRM</p>
+      </div>
+    </div>
+    <button id="newTicketBtn" class="px-4 py-2 rounded text-sm font-semibold text-white transition hover:opacity-90" style="background:var(--accent-dark);">+ New Ticket</button>
+  </div>
+</header>
+
+<!-- Stats strip (stand-out feature) -->
+<div class="max-w-6xl mx-auto px-5 mt-5 grid grid-cols-2 md:grid-cols-5 gap-3" id="statsStrip"></div>
+
+<!-- Controls -->
+<div class="max-w-6xl mx-auto px-5 mt-5">
+  <div class="panel rounded-lg p-3 flex flex-col sm:flex-row gap-3">
+    <input id="searchInput" type="text" placeholder="Search by name, ID, email, or keyword..."
+      class="flex-1 border rounded px-3 py-2 text-sm" style="border-color:var(--line);">
+    <select id="statusFilter" class="border rounded px-3 py-2 text-sm sm:w-48" style="border-color:var(--line);">
+      <option value="">All statuses</option>
+      <option value="Open">Open</option>
+      <option value="In Progress">In Progress</option>
+      <option value="Closed">Closed</option>
+    </select>
+  </div>
+</div>
+
+<!-- Ticket list -->
+<div class="max-w-6xl mx-auto px-5 mt-4 pb-16">
+  <div class="panel rounded-lg overflow-hidden">
+    <div class="hidden md:grid grid-cols-12 px-4 py-2 text-xs font-semibold uppercase tracking-wide" style="color:var(--muted); border-bottom:1px solid var(--line);">
+      <div class="col-span-2">Ticket</div>
+      <div class="col-span-3">Customer</div>
+      <div class="col-span-3">Subject</div>
+      <div class="col-span-2">Status</div>
+      <div class="col-span-2">Updated</div>
+    </div>
+    <div id="ticketList"></div>
+    <div id="emptyState" class="hidden text-center py-14 text-sm" style="color:var(--muted);">No tickets match. Try clearing filters, or create the first one.</div>
+  </div>
+</div>
+
+<!-- New ticket modal -->
+<div id="createModal" class="fixed inset-0 modal-backdrop hidden items-center justify-center z-40 p-4">
+  <div class="panel rounded-lg w-full max-w-lg p-6">
+    <div class="flex justify-between items-center mb-4">
+      <h2 class="text-base font-bold">New ticket</h2>
+      <button onclick="closeCreate()" class="text-xl leading-none" style="color:var(--muted);">&times;</button>
+    </div>
+    <form id="createForm" class="space-y-3">
+      <div>
+        <label class="text-xs font-semibold" style="color:var(--muted);">Customer name</label>
+        <input required name="customer_name" class="w-full border rounded px-3 py-2 text-sm mt-1" style="border-color:var(--line);">
+      </div>
+      <div>
+        <label class="text-xs font-semibold" style="color:var(--muted);">Customer email</label>
+        <input required type="email" name="customer_email" class="w-full border rounded px-3 py-2 text-sm mt-1" style="border-color:var(--line);">
+      </div>
+      <div>
+        <label class="text-xs font-semibold" style="color:var(--muted);">Subject</label>
+        <input required name="subject" class="w-full border rounded px-3 py-2 text-sm mt-1" style="border-color:var(--line);">
+      </div>
+      <div>
+        <label class="text-xs font-semibold" style="color:var(--muted);">Description</label>
+        <textarea required name="description" rows="4" class="w-full border rounded px-3 py-2 text-sm mt-1" style="border-color:var(--line);"></textarea>
+      </div>
+      <p class="text-xs" style="color:var(--muted);">Priority is auto-detected from the wording (mentions of "urgent", "down", "broken" etc. get flagged High).</p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeCreate()" class="px-4 py-2 text-sm rounded border" style="border-color:var(--line);">Cancel</button>
+        <button type="submit" class="px-4 py-2 text-sm rounded text-white font-semibold" style="background:var(--accent-dark);">Create ticket</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Detail modal -->
+<div id="detailModal" class="fixed inset-0 modal-backdrop hidden items-center justify-center z-40 p-4">
+  <div class="panel rounded-lg w-full max-w-xl p-6 max-h-[85vh] overflow-y-auto">
+    <div id="detailContent"></div>
+  </div>
+</div>
+
+<script>
+const API = '/api';
+let allTickets = [];
+
+function escapeHtml(s){
+  return (s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function statusBadgeClass(s){ return s==='Open' ? 'b-open' : s==='In Progress' ? 'b-progress' : 'b-closed'; }
+function priorityClass(p){ return p==='High' ? 'p-high' : p==='Low' ? 'p-low' : 'p-med'; }
+function stripClass(p){ return p==='High' ? 'strip-high' : p==='Low' ? 'strip-low' : 'strip-med'; }
+function fmtDate(iso){
+  const d = new Date(iso);
+  return d.toLocaleDateString(undefined,{month:'short',day:'numeric'}) + ' · ' + d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
+}
+
+async function loadStats(){
+  const res = await fetch(`${API}/stats`);
+  const s = await res.json();
+  const cards = [
+    {label:'Total', value:s.total, color:'var(--ink)'},
+    {label:'Open', value:s.by_status.Open||0, color:'var(--open)'},
+    {label:'In Progress', value:s.by_status['In Progress']||0, color:'var(--progress)'},
+    {label:'Closed', value:s.by_status.Closed||0, color:'var(--closed)'},
+    {label:'High priority', value:s.by_priority.High||0, color:'var(--high)'},
+  ];
+  document.getElementById('statsStrip').innerHTML = cards.map(c => `
+    <div class="panel rounded-lg px-4 py-3">
+      <div class="tick-count text-2xl font-bold" style="color:${c.color}">${c.value}</div>
+      <div class="text-xs mt-0.5" style="color:var(--muted);">${c.label}</div>
+    </div>`).join('');
+}
+
+async function loadTickets(){
+  const search = document.getElementById('searchInput').value.trim();
+  const status = document.getElementById('statusFilter').value;
+  const params = new URLSearchParams();
+  if(search) params.set('search', search);
+  if(status) params.set('status', status);
+  const res = await fetch(`${API}/tickets?${params.toString()}`);
+  allTickets = await res.json();
+  renderList();
+}
+
+function renderList(){
+  const list = document.getElementById('ticketList');
+  const empty = document.getElementById('emptyState');
+  if(allTickets.length === 0){
+    list.innerHTML = '';
+    empty.classList.remove('hidden');
+    return;
+  }
+  empty.classList.add('hidden');
+  list.innerHTML = allTickets.map(t => `
+    <div class="row-hover cursor-pointer grid grid-cols-2 md:grid-cols-12 gap-y-1 px-4 py-3 items-center ${stripClass(t.priority)}"
+         style="border-bottom:1px solid var(--line);" onclick="openDetail('${t.ticket_id}')">
+      <div class="md:col-span-2 mono text-sm font-semibold">${t.ticket_id}
+        <span class="block md:inline ${priorityClass(t.priority)} text-[10px] font-bold uppercase md:ml-2">${t.priority}</span>
+      </div>
+      <div class="md:col-span-3 text-sm truncate">${escapeHtml(t.customer_name)}</div>
+      <div class="md:col-span-3 text-sm truncate" style="color:var(--muted);">${escapeHtml(t.subject)}</div>
+      <div class="md:col-span-2"><span class="badge ${statusBadgeClass(t.status)}">${t.status}</span></div>
+      <div class="md:col-span-2 text-xs" style="color:var(--muted);">${fmtDate(t.updated_at)}</div>
+    </div>`).join('');
+}
+
+async function openDetail(ticketId){
+  const res = await fetch(`${API}/tickets/${ticketId}`);
+  if(!res.ok){ alert('Could not load ticket'); return; }
+  const t = await res.json();
+  const content = document.getElementById('detailContent');
+  content.innerHTML = `
+    <div class="flex justify-between items-start mb-1">
+      <div>
+        <div class="mono text-sm font-bold">${t.ticket_id} <span class="${priorityClass(t.priority)} text-xs uppercase font-bold ml-1">${t.priority}</span></div>
+        <h2 class="text-lg font-bold mt-1">${escapeHtml(t.subject)}</h2>
+      </div>
+      <button onclick="closeDetail()" class="text-xl leading-none" style="color:var(--muted);">&times;</button>
+    </div>
+    <p class="text-sm mt-1" style="color:var(--muted);">${escapeHtml(t.customer_name)} · ${escapeHtml(t.customer_email)}</p>
+    <p class="text-sm mt-4 whitespace-pre-wrap">${escapeHtml(t.description)}</p>
+
+    <div class="mt-5">
+      <label class="text-xs font-semibold" style="color:var(--muted);">Status</label>
+      <select id="statusSelect" class="w-full border rounded px-3 py-2 text-sm mt-1" style="border-color:var(--line);">
+        ${['Open','In Progress','Closed'].map(s => `<option value="${s}" ${s===t.status?'selected':''}>${s}</option>`).join('')}
+      </select>
+    </div>
+
+    <div class="mt-4">
+      <label class="text-xs font-semibold" style="color:var(--muted);">Notes</label>
+      <div class="mt-2 space-y-2 max-h-40 overflow-y-auto">
+        ${t.notes.length ? t.notes.map(n => `
+          <div class="text-sm rounded px-3 py-2" style="background:#F3F1EA;">
+            <div>${escapeHtml(n.note_text)}</div>
+            <div class="text-[11px] mt-1" style="color:var(--muted);">${fmtDate(n.created_at)}</div>
+          </div>`).join('') : `<p class="text-xs" style="color:var(--muted);">No notes yet.</p>`}
+      </div>
+      <textarea id="newNote" rows="2" placeholder="Add a note..." class="w-full border rounded px-3 py-2 text-sm mt-2" style="border-color:var(--line);"></textarea>
+    </div>
+
+    <div class="flex justify-end gap-2 mt-5">
+      <button onclick="closeDetail()" class="px-4 py-2 text-sm rounded border" style="border-color:var(--line);">Close</button>
+      <button onclick="saveTicket('${t.ticket_id}')" class="px-4 py-2 text-sm rounded text-white font-semibold" style="background:var(--accent-dark);">Save changes</button>
+    </div>
+  `;
+  document.getElementById('detailModal').classList.remove('hidden');
+  document.getElementById('detailModal').classList.add('flex');
+}
+
+async function saveTicket(ticketId){
+  const status = document.getElementById('statusSelect').value;
+  const notes = document.getElementById('newNote').value.trim();
+  await fetch(`${API}/tickets/${ticketId}`, {
+    method: 'PUT',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({status, notes: notes || null})
+  });
+  closeDetail();
+  loadTickets();
+  loadStats();
+}
+
+function closeDetail(){
+  document.getElementById('detailModal').classList.add('hidden');
+  document.getElementById('detailModal').classList.remove('flex');
+}
+function closeCreate(){
+  document.getElementById('createModal').classList.add('hidden');
+  document.getElementById('createModal').classList.remove('flex');
+  document.getElementById('createForm').reset();
+}
+
+document.getElementById('newTicketBtn').onclick = () => {
+  document.getElementById('createModal').classList.remove('hidden');
+  document.getElementById('createModal').classList.add('flex');
+};
+
+document.getElementById('createForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const payload = Object.fromEntries(fd.entries());
+  const res = await fetch(`${API}/tickets`, {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(payload)
+  });
+  if(!res.ok){
+    const err = await res.json();
+    alert('Could not create ticket: ' + (err.detail || res.status));
+    return;
+  }
+  closeCreate();
+  loadTickets();
+  loadStats();
+});
+
+let searchTimer;
+document.getElementById('searchInput').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(loadTickets, 250); // search-as-you-type, debounced
+});
+document.getElementById('statusFilter').addEventListener('change', loadTickets);
+
+loadStats();
+loadTickets();
+</script>
+</body>
+</html>
